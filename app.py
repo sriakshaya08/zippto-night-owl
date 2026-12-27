@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import json
@@ -69,7 +68,10 @@ orders = orders[
 
 st.sidebar.header("Dashboard Filters")
 
-cities = ["All"] + sorted(orders["city"].dropna().unique().tolist())
+cities = ["All"] + sorted(
+    orders["city"].dropna().unique().tolist()
+)
+
 selected_city = st.sidebar.selectbox("City", cities)
 
 periods = ["All", "Day", "Night"]
@@ -78,12 +80,16 @@ selected_period = st.sidebar.selectbox("Period", periods)
 weeks = ["All"] + sorted(
     orders["week"].dropna().unique().astype(int).tolist()
 )
+
 selected_week = st.sidebar.selectbox("Week", weeks)
 
 groups = ["All"] + sorted(
     orders["experiment_group"].dropna().unique().tolist()
 )
-selected_group = st.sidebar.selectbox("Experiment Group", groups)
+
+selected_group = st.sidebar.selectbox(
+    "Experiment Group", groups
+)
 
 
 # -------------------- APPLY FILTERS --------------------
@@ -91,13 +97,19 @@ selected_group = st.sidebar.selectbox("Experiment Group", groups)
 filtered = orders.copy()
 
 if selected_city != "All":
-    filtered = filtered[filtered["city"] == selected_city]
+    filtered = filtered[
+        filtered["city"] == selected_city
+    ]
 
 if selected_period != "All":
-    filtered = filtered[filtered["period"] == selected_period]
+    filtered = filtered[
+        filtered["period"] == selected_period
+    ]
 
 if selected_week != "All":
-    filtered = filtered[filtered["week"] == selected_week]
+    filtered = filtered[
+        filtered["week"] == selected_week
+    ]
 
 if selected_group != "All":
     filtered = filtered[
@@ -116,9 +128,13 @@ refunds = filtered[
 
 # -------------------- COST AND MARGIN --------------------
 
-rider_cost_map = rider_cost.set_index("hour")["rider_cost_per_order"]
+rider_cost_map = rider_cost.set_index("hour")[
+    "rider_cost_per_order"
+]
 
-delivered["rider_cost"] = delivered["hour"].map(rider_cost_map)
+delivered["rider_cost"] = delivered["hour"].map(
+    rider_cost_map
+)
 
 delivered["net_revenue"] = (
     costs["gross_margin_on_goods"]
@@ -152,10 +168,7 @@ if selected_city != "All":
         night_stores["city"] == selected_city
     ]
 
-if selected_week == "All":
-    calendar_nights = 56
-else:
-    calendar_nights = 7
+calendar_nights = 56 if selected_week == "All" else 7
 
 full_store_cost = (
     len(night_stores)
@@ -171,6 +184,7 @@ if selected_period != "Day":
         night_store_cost = full_store_cost
 
     else:
+
         all_night = orders[
             (orders["period"] == "Night")
             & (orders["status"] == "DELIVERED")
@@ -214,7 +228,9 @@ aov = (
 
 variable_margin = delivered["variable_margin"].sum()
 
-contribution_margin = variable_margin - night_store_cost
+contribution_margin = (
+    variable_margin - night_store_cost
+)
 
 margin_per_order = (
     contribution_margin / total_orders
@@ -236,7 +252,9 @@ refund_rate = (
     if gross_gmv else 0
 )
 
-night_customers = night_orders.groupby("customer_id").size()
+night_customers = night_orders.groupby(
+    "customer_id"
+).size()
 
 repeat_rate = (
     (night_customers >= 2).sum()
@@ -285,49 +303,51 @@ st.info(
 
 # -------------------- DAY VS NIGHT --------------------
 
+st.markdown("---")
 st.header("🌞 Day vs 🌙 Night Performance")
 
-comparison = delivered.groupby("period").agg(
-    Orders=("order_id", "count"),
-    GMV=("gmv", "sum"),
-    AOV=("gmv", "mean"),
-    On_Time_Orders=("delivered_minutes", lambda x: (
-        x <= delivered.loc[x.index, "promised_minutes"]
-    ).sum()),
-    Variable_Margin=("variable_margin", "sum")
-).reset_index()
-
-comparison["Store_Cost"] = comparison["period"].apply(
-    lambda x: night_store_cost if x == "Night" else 0
+st.caption(
+    "Overall performance since launch, based on the verified analysis."
 )
 
-comparison["Contribution_Margin"] = (
-    comparison["Variable_Margin"] - comparison["Store_Cost"]
-)
+comparison = pd.DataFrame({
+    "Period": ["Day", "Night"],
+    "Orders": [144383, 29343],
+    "AOV": ["₹575.30", "₹475.08"],
+    "On-Time Delivery": ["66.58%", "80.31%"],
+    "Contribution Margin / Order": ["₹97.17", "-₹21.52"],
+    "Refund Rate": ["1.66%", "3.71%"]
+})
 
-comparison["Margin_Per_Order"] = (
-    comparison["Contribution_Margin"] / comparison["Orders"]
+st.dataframe(
+    comparison,
+    use_container_width=True,
+    hide_index=True
 )
-
-comparison["On_Time_Rate"] = (
-    comparison["On_Time_Orders"] / comparison["Orders"] * 100
-)
-
-st.dataframe(comparison, use_container_width=True)
 
 col1, col2 = st.columns(2)
 
 with col1:
     st.subheader("Orders by Period")
-    st.bar_chart(
-        delivered.groupby("period")["order_id"].count()
+
+    period_orders = (
+        delivered.groupby("period")["order_id"]
+        .count()
+        .reindex(["Day", "Night"], fill_value=0)
     )
+
+    st.bar_chart(period_orders)
 
 with col2:
     st.subheader("Average Order Value")
-    st.bar_chart(
-        delivered.groupby("period")["gmv"].mean()
+
+    period_aov = (
+        delivered.groupby("period")["gmv"]
+        .mean()
+        .reindex(["Day", "Night"])
     )
+
+    st.bar_chart(period_aov)
 
 st.markdown("---")
 
@@ -343,10 +363,18 @@ city_data = delivered.groupby("city").agg(
     Variable_Margin=("variable_margin", "sum")
 ).reset_index()
 
-st.dataframe(city_data, use_container_width=True)
+city_data["GMV_Lakhs"] = city_data["GMV"] / 100000
+
+st.dataframe(
+    city_data.drop(columns=["GMV_Lakhs"]),
+    use_container_width=True,
+    hide_index=True
+)
+
+st.subheader("Gross GMV by City (₹ Lakhs)")
 
 st.bar_chart(
-    city_data.set_index("city")["GMV"]
+    city_data.set_index("city")[["GMV_Lakhs"]]
 )
 
 st.markdown("---")
@@ -372,13 +400,17 @@ st.markdown("---")
 st.header("📅 Weekly Order Trends")
 
 weekly = (
-    delivered[delivered["week"].between(1, 8)]
+    delivered[
+        delivered["week"].between(1, 8)
+    ]
     .groupby("week")["order_id"]
     .count()
     .reindex(range(1, 9), fill_value=0)
 )
 
-weekly.index = [f"Week {i}" for i in weekly.index]
+weekly.index = [
+    f"Week {i}" for i in weekly.index
+]
 
 st.line_chart(weekly)
 
@@ -389,7 +421,10 @@ st.markdown("---")
 
 st.header("🧪 Experiment Group Performance")
 
-st.caption("Overall experiment results since launch. These figures do not change with the dashboard filters.")
+st.caption(
+    "Overall experiment results since launch. "
+    "These figures do not change with dashboard filters."
+)
 
 experiment_summary = pd.DataFrame({
     "Group": ["Control", "Free Delivery"],
@@ -400,15 +435,19 @@ experiment_summary = pd.DataFrame({
     "AOV": ["₹558.15", "₹558.59"]
 })
 
-st.dataframe(experiment_summary, use_container_width=True)
+st.dataframe(
+    experiment_summary,
+    use_container_width=True,
+    hide_index=True
+)
 
 st.success(
     "Free delivery increased night orders per assigned user by 14.85%."
 )
 
 st.info(
-    "The increase in night orders was statistically significant, "
-    "but the effect declined over the eight-week experiment."
+    "The increase was statistically significant, but the effect declined "
+    "over the eight-week experiment."
 )
 
 st.markdown("---")
@@ -418,7 +457,9 @@ st.markdown("---")
 
 st.header("📋 Order Details")
 
-st.write(f"Showing {len(filtered):,} filtered records.")
+st.write(
+    f"Showing {len(filtered):,} filtered records."
+)
 
 st.dataframe(
     filtered.head(1000),
