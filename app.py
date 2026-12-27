@@ -36,6 +36,7 @@ def load_data():
 
 
 orders, stores, rider_cost, costs = load_data()
+st.write("EXPERIMENT GROUP CHECK:")
 st.write(orders["experiment_group"].value_counts(dropna=False))
 
 launch_date = pd.Timestamp("2026-09-28")
