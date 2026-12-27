@@ -237,6 +237,22 @@ c6.metric("On-Time Delivery", f"{on_time_rate:.2f}%")
 c7.metric("Night Repeat Rate", f"{repeat_rate:.2f}%")
 c8.metric("Refund Rate", f"{refund_rate:.2f}%")
 
+st.header("💡 Key Business Insight")
+
+if margin_per_order >= 0:
+    st.success(
+        f"Overall contribution is positive: ₹{margin_per_order:.2f} per order."
+    )
+else:
+    st.error(
+        f"Overall contribution is negative: ₹{margin_per_order:.2f} per order."
+    )
+
+if not night_orders.empty:
+    st.info(
+        f"Night orders: {len(night_orders):,} | "
+        f"Night variable margin: ₹{night_orders['variable_margin'].sum():,.2f}"
+    )
 st.markdown("---")
 
 st.header("🌞 Day vs 🌙 Night Performance")
@@ -247,6 +263,18 @@ comparison = delivered.groupby("period").agg(
     AOV=("gmv", "mean"),
     Variable_Margin=("variable_margin", "sum")
 ).reset_index()
+
+comparison["Store_Cost"] = comparison["period"].apply(
+    lambda x: night_store_cost if x == "Night" else 0
+)
+
+comparison["Contribution_Margin"] = (
+    comparison["Variable_Margin"] - comparison["Store_Cost"]
+)
+
+comparison["Margin_Per_Order"] = (
+    comparison["Contribution_Margin"] / comparison["Orders"]
+)
 
 st.dataframe(comparison, use_container_width=True)
 
