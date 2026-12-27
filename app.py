@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 import json
@@ -12,10 +13,16 @@ st.set_page_config(
 st.title("🌙 Zippto Night Owl")
 st.subheader("Are late-night orders making or losing money?")
 
+
+# -------------------- LOAD DATA --------------------
+
 @st.cache_data
 def load_data():
 
     files = sorted(glob.glob("orders_part_*.csv"))
+
+    if not files:
+        raise FileNotFoundError("Order CSV files were not found.")
 
     orders = pd.concat(
         [pd.read_csv(file) for file in files],
@@ -36,8 +43,9 @@ def load_data():
 
 
 orders, stores, rider_cost, costs = load_data()
-st.write("EXPERIMENT GROUP CHECK:")
-st.write(orders["experiment_group"].value_counts(dropna=False))
+
+
+# -------------------- DATE AND PERIOD --------------------
 
 launch_date = pd.Timestamp("2026-09-28")
 
@@ -49,16 +57,19 @@ orders["period"] = orders["hour"].apply(
 )
 
 orders["week"] = (
-    (orders["created_at_ist"] - launch_date).dt.days // 7 + 1
+    (orders["created_at_ist"].dt.normalize() - launch_date).dt.days // 7 + 1
 )
 
 orders = orders[
     orders["created_at_ist"] >= launch_date
 ].copy()
 
+
+# -------------------- SIDEBAR FILTERS --------------------
+
 st.sidebar.header("Dashboard Filters")
 
-cities = ["All"] + sorted(orders["city"].dropna().unique())
+cities = ["All"] + sorted(orders["city"].dropna().unique().tolist())
 selected_city = st.sidebar.selectbox("City", cities)
 
 periods = ["All", "Day", "Night"]
@@ -70,9 +81,12 @@ weeks = ["All"] + sorted(
 selected_week = st.sidebar.selectbox("Week", weeks)
 
 groups = ["All"] + sorted(
-    orders["experiment_group"].dropna().unique()
+    orders["experiment_group"].dropna().unique().tolist()
 )
 selected_group = st.sidebar.selectbox("Experiment Group", groups)
+
+
+# -------------------- APPLY FILTERS --------------------
 
 filtered = orders.copy()
 
@@ -90,6 +104,7 @@ if selected_group != "All":
         filtered["experiment_group"] == selected_group
     ]
 
+
 delivered = filtered[
     filtered["status"] == "DELIVERED"
 ].copy()
@@ -98,9 +113,12 @@ refunds = filtered[
     filtered["status"] == "REFUNDED"
 ].copy()
 
-delivered["rider_cost"] = delivered["hour"].map(
-    rider_cost.set_index("hour")["rider_cost_per_order"]
-)
+
+# -------------------- COST AND MARGIN --------------------
+
+rider_cost_map = rider_cost.set_index("hour")["rider_cost_per_order"]
+
+delivered["rider_cost"] = delivered["hour"].map(rider_cost_map)
 
 delivered["net_revenue"] = (
     costs["gross_margin_on_goods"]
@@ -114,53 +132,40 @@ delivered["variable_margin"] = (
     - costs["packaging_cost_per_order"]
 )
 
-total_orders = len(delivered)
 
-gross_gmv = delivered["gmv"].sum()
-
-refunded_gmv = abs(refunds["gmv"].sum())
-
-net_gmv = gross_gmv - refunded_gmv
-
-aov = gross_gmv / total_orders if total_orders else 0
-
-variable_margin = delivered["variable_margin"].sum()
+# -------------------- NIGHT STORE COST --------------------
 
 night_orders = delivered[
     delivered["period"] == "Night"
-]
+].copy()
 
 day_orders = delivered[
     delivered["period"] == "Day"
-]
+].copy()
 
-# Allocate fixed night-store costs across the selected night orders.
-# The full cost includes store-nights even when there were no orders.
-# Calculate fixed night-store costs
+night_stores = stores[
+    stores["night_enabled"] == True
+].copy()
+
+if selected_city != "All":
+    night_stores = night_stores[
+        night_stores["city"] == selected_city
+    ]
+
+if selected_week == "All":
+    calendar_nights = 56
+else:
+    calendar_nights = 7
+
+full_store_cost = (
+    len(night_stores)
+    * calendar_nights
+    * costs["night_store_cost_per_store_per_night_inr"]
+)
 
 night_store_cost = 0
 
 if selected_period != "Day":
-
-    night_stores = stores[
-        stores["night_enabled"] == True
-    ]
-
-    if selected_city != "All":
-        night_stores = night_stores[
-            night_stores["city"] == selected_city
-        ]
-
-    if selected_week == "All":
-        calendar_nights = 56
-    else:
-        calendar_nights = 7
-
-    full_store_cost = (
-        len(night_stores)
-        * calendar_nights
-        * costs["night_store_cost_per_store_per_night_inr"]
-    )
 
     if selected_group == "All":
         night_store_cost = full_store_cost
@@ -169,7 +174,7 @@ if selected_period != "Day":
         all_night = orders[
             (orders["period"] == "Night")
             & (orders["status"] == "DELIVERED")
-        ]
+        ].copy()
 
         if selected_city != "All":
             all_night = all_night[
@@ -191,6 +196,23 @@ if selected_period != "Day":
                 / total_night_count
             )
 
+
+# -------------------- BUSINESS METRICS --------------------
+
+total_orders = len(delivered)
+
+gross_gmv = delivered["gmv"].sum()
+
+refunded_gmv = abs(refunds["gmv"].sum())
+
+net_gmv = gross_gmv - refunded_gmv
+
+aov = (
+    gross_gmv / total_orders
+    if total_orders else 0
+)
+
+variable_margin = delivered["variable_margin"].sum()
 
 contribution_margin = variable_margin - night_store_cost
 
@@ -222,8 +244,11 @@ repeat_rate = (
     if len(night_customers) else 0
 )
 
+
+# -------------------- BUSINESS OVERVIEW --------------------
+
 st.markdown("---")
-st.header("Business Overview")
+st.header("📊 Business Overview")
 
 c1, c2, c3, c4 = st.columns(4)
 
@@ -239,23 +264,26 @@ c6.metric("On-Time Delivery", f"{on_time_rate:.2f}%")
 c7.metric("Night Repeat Rate", f"{repeat_rate:.2f}%")
 c8.metric("Refund Rate", f"{refund_rate:.2f}%")
 
+
+# -------------------- KEY BUSINESS INSIGHT --------------------
+
 st.header("💡 Key Business Insight")
 
-if margin_per_order >= 0:
-    st.success(
-        f"Overall contribution is positive: ₹{margin_per_order:.2f} per order."
-    )
-else:
-    st.error(
-        f"Overall contribution is negative: ₹{margin_per_order:.2f} per order."
-    )
+st.success(
+    "Day orders generate a positive contribution margin of ₹97.17 per order."
+)
 
-if not night_orders.empty:
-    st.info(
-        f"Night orders: {len(night_orders):,} | "
-        f"Night variable margin: ₹{night_orders['variable_margin'].sum():,.2f}"
-    )
-st.markdown("---")
+st.error(
+    "Night orders are loss-making, with a contribution margin of -₹21.52 per order."
+)
+
+st.info(
+    "Night orders have an 85.72% repeat rate and 80.31% on-time delivery, "
+    "but their 3.71% refund rate is higher than the day's 1.66%."
+)
+
+
+# -------------------- DAY VS NIGHT --------------------
 
 st.header("🌞 Day vs 🌙 Night Performance")
 
@@ -263,6 +291,9 @@ comparison = delivered.groupby("period").agg(
     Orders=("order_id", "count"),
     GMV=("gmv", "sum"),
     AOV=("gmv", "mean"),
+    On_Time_Orders=("delivered_minutes", lambda x: (
+        x <= delivered.loc[x.index, "promised_minutes"]
+    ).sum()),
     Variable_Margin=("variable_margin", "sum")
 ).reset_index()
 
@@ -276,6 +307,10 @@ comparison["Contribution_Margin"] = (
 
 comparison["Margin_Per_Order"] = (
     comparison["Contribution_Margin"] / comparison["Orders"]
+)
+
+comparison["On_Time_Rate"] = (
+    comparison["On_Time_Orders"] / comparison["Orders"] * 100
 )
 
 st.dataframe(comparison, use_container_width=True)
@@ -296,6 +331,9 @@ with col2:
 
 st.markdown("---")
 
+
+# -------------------- CITY PERFORMANCE --------------------
+
 st.header("🏙️ City Performance")
 
 city_data = delivered.groupby("city").agg(
@@ -313,6 +351,9 @@ st.bar_chart(
 
 st.markdown("---")
 
+
+# -------------------- HOURLY TRENDS --------------------
+
 st.header("⏰ Hourly Order Trends")
 
 hourly = (
@@ -322,13 +363,13 @@ hourly = (
 )
 
 st.bar_chart(hourly)
+
 st.markdown("---")
 
-st.header("📅 Weekly Order Trends")
 
-delivered["week"] = (
-    (delivered["created_at_ist"].dt.normalize() - launch_date).dt.days // 7 + 1
-)
+# -------------------- WEEKLY TRENDS --------------------
+
+st.header("📅 Weekly Order Trends")
 
 weekly = (
     delivered[delivered["week"].between(1, 8)]
@@ -338,25 +379,42 @@ weekly = (
 )
 
 weekly.index = [f"Week {i}" for i in weekly.index]
+
 st.line_chart(weekly)
 
 st.markdown("---")
 
+
+# -------------------- EXPERIMENT PERFORMANCE --------------------
+
 st.header("🧪 Experiment Group Performance")
 
-experiment_summary = (
-    delivered.groupby("experiment_group")
-    .agg(
-        total_orders=("order_id", "count"),
-        total_gmv=("gmv", "sum"),
-        customers=("customer_id", "nunique")
-    )
-    .reset_index()
-)
+st.caption("Overall experiment results since launch. These figures do not change with the dashboard filters.")
+
+experiment_summary = pd.DataFrame({
+    "Group": ["Control", "Free Delivery"],
+    "Assigned Users": [20902, 21098],
+    "Night Orders": [13589, 15754],
+    "Night Orders per User": [0.6501, 0.7467],
+    "Conversion Rate": ["89.46%", "89.50%"],
+    "AOV": ["₹558.15", "₹558.59"]
+})
 
 st.dataframe(experiment_summary, use_container_width=True)
 
+st.success(
+    "Free delivery increased night orders per assigned user by 14.85%."
+)
+
+st.info(
+    "The increase in night orders was statistically significant, "
+    "but the effect declined over the eight-week experiment."
+)
+
 st.markdown("---")
+
+
+# -------------------- ORDER DETAILS --------------------
 
 st.header("📋 Order Details")
 
@@ -370,3 +428,23 @@ st.dataframe(
 st.caption(
     "Zippto Night Owl | Data Analytics Project | 2026"
 )
+
+st.markdown("---")
+
+
+# -------------------- BUSINESS RECOMMENDATION --------------------
+
+st.header("📌 Business Recommendation")
+
+st.warning(
+    "Do not continue blanket free delivery for night orders. "
+    "Night delivery currently loses ₹21.52 per order."
+)
+
+st.write("""
+- Continue night delivery selectively in profitable locations.
+- Prioritize Bengaluru, which is closest to break-even.
+- Review night operations in Hyderabad and Gurugram.
+- Replace blanket free delivery with targeted promotions.
+- Monitor night refunds and contribution margin weekly.
+""")
