@@ -292,36 +292,47 @@ st.markdown("---")
 
 st.header("⏰ Hourly Order Trends")
 
-hourly = delivered.groupby("hour")["order_id"].count()
+hourly = (
+    delivered.groupby("hour")["order_id"]
+    .count()
+    .reindex(range(24), fill_value=0)
+)
 
-st.line_chart(hourly)
+st.bar_chart(hourly)
 
 st.markdown("---")
 
 st.header("📅 Weekly Order Trends")
 
-weekly = delivered.groupby("week")["order_id"].count()
+delivered["week"] = (
+    (delivered["created_at_ist"].dt.normalize() - launch_date).dt.days // 7 + 1
+)
 
+weekly = (
+    delivered[delivered["week"].between(1, 8)]
+    .groupby("week")["order_id"]
+    .count()
+    .reindex(range(1, 9), fill_value=0)
+)
+
+weekly.index = [f"Week {i}" for i in weekly.index]
 st.line_chart(weekly)
 
 st.markdown("---")
 
 st.header("🧪 Experiment Group Performance")
 
-if "experiment_group" in delivered.columns:
-
-    experiment_data = delivered.groupby(
-        "experiment_group"
-    ).agg(
-        Orders=("order_id", "count"),
-        GMV=("gmv", "sum"),
-        AOV=("gmv", "mean")
-    ).reset_index()
-
-    st.dataframe(
-        experiment_data,
-        use_container_width=True
+experiment_summary = (
+    delivered.groupby("experiment_group")
+    .agg(
+        total_orders=("order_id", "count"),
+        total_gmv=("gmv", "sum"),
+        customers=("customer_id", "nunique")
     )
+    .reset_index()
+)
+
+st.dataframe(experiment_summary, use_container_width=True)
 
 st.markdown("---")
 
