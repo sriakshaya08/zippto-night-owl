@@ -299,7 +299,6 @@ hourly = (
 )
 
 st.bar_chart(hourly)
-
 st.markdown("---")
 
 st.header("📅 Weekly Order Trends")
