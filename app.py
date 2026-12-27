@@ -134,10 +134,11 @@ day_orders = delivered[
 
 # Allocate fixed night-store costs across the selected night orders.
 # The full cost includes store-nights even when there were no orders.
+# Calculate fixed night-store costs
 
 night_store_cost = 0
 
-if selected_period != "Day" and not night_orders.empty:
+if selected_period != "Day":
 
     night_stores = stores[
         stores["night_enabled"] == True
@@ -149,20 +150,9 @@ if selected_period != "Day" and not night_orders.empty:
         ]
 
     if selected_week == "All":
-        start_date = launch_date
-        end_date = orders["created_at_ist"].max().normalize()
+        calendar_nights = 56
     else:
-        start_date = launch_date + pd.Timedelta(
-            days=(int(selected_week) - 1) * 7
-        )
-        end_date = min(
-            start_date + pd.Timedelta(days=6),
-            orders["created_at_ist"].max().normalize()
-        )
-
-    calendar_nights = len(
-        pd.date_range(start_date, end_date, freq="D")
-    )
+        calendar_nights = 7
 
     full_store_cost = (
         len(night_stores)
@@ -177,8 +167,6 @@ if selected_period != "Day" and not night_orders.empty:
         all_night = orders[
             (orders["period"] == "Night")
             & (orders["status"] == "DELIVERED")
-            & (orders["created_at_ist"].dt.date >= start_date.date())
-            & (orders["created_at_ist"].dt.date <= end_date.date())
         ]
 
         if selected_city != "All":
@@ -186,16 +174,21 @@ if selected_period != "Day" and not night_orders.empty:
                 all_night["city"] == selected_city
             ]
 
-        total_night_count = len(all_night)
+        if selected_week != "All":
+            all_night = all_night[
+                all_night["week"] == selected_week
+            ]
 
+        total_night_count = len(all_night)
         selected_night_count = len(night_orders)
 
-        if total_night_count:
+        if total_night_count > 0:
             night_store_cost = (
                 full_store_cost
                 * selected_night_count
                 / total_night_count
             )
+
 
 contribution_margin = variable_margin - night_store_cost
 
